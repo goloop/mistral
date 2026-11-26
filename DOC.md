@@ -186,3 +186,7 @@ Requests missing a model or messages fail before the network with
 ## Release v1.1.5
 
 Reject nil native chat and stream requests.
+
+## Request behavior
+
+`Embed` returns one nonempty vector per input, in input order. Partial replies and invalid or duplicate indexes return an error.

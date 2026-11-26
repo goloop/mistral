@@ -82,3 +82,20 @@ func TestErrorFlat(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestEmbedRejectsInvalidPositions(t *testing.T) {
+	for _, data := range []string{
+		`[{"index":1,"embedding":[1]}]`,
+		`[{"index":0,"embedding":[1]},{"index":0,"embedding":[2]}]`,
+		`[{"index":0,"embedding":[1]},{"index":2,"embedding":[2]}]`,
+	} {
+		c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"data":`+data+`}`)
+		})
+		got, err := c.Embed(context.Background(), ModelEmbed, "a", "b")
+		done()
+		if err == nil || got != nil {
+			t.Errorf("Embed with %s = %v, %v", data, got, err)
+		}
+	}
+}

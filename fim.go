@@ -1,6 +1,10 @@
 package mistral
 
-import "context"
+import (
+	"context"
+
+	"github.com/goloop/ai"
+)
 
 // FIMRequest is a fill-in-the-middle completion request. The model (a Codestral
 // model) completes the gap between Prompt and Suffix; leave Suffix empty for a
@@ -19,6 +23,9 @@ type FIMRequest struct {
 // chat completions shape; read the inserted text from the first choice's
 // message content.
 func (c *Client) FIM(ctx context.Context, req *FIMRequest) (*ChatResponse, error) {
+	if req == nil {
+		return nil, ai.ErrNoRequest
+	}
 	var out ChatResponse
 	if err := c.postJSON(ctx, "/fim/completions", req, &out); err != nil {
 		return nil, err

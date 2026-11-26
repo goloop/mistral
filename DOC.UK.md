@@ -180,3 +180,7 @@ if errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests {
 ## Реліз v1.1.5
 
 Native chat та stream повертають ai.ErrNoRequest для nil-запиту.
+
+## Поведінка запиту
+
+`Embed` повертає по непорожньому вектору на кожен вхід у початковому порядку. Неповна відповідь і хибний або повторний індекс повертають помилку.
