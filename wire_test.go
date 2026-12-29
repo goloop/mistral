@@ -118,6 +118,29 @@ func TestStreamReadsListContent(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"choices":[{"delta":{"content":{"text":"x"}}}]}`), &chunk); err == nil {
 		t.Fatal("an object in the place of the content was accepted")
 	}
+	// A list in a content does not excuse a wrong value beside it, before
+	// or after.
+	for _, bad := range []string{
+		`{"choices":[{"delta":{"content":[{"type":"text","text":"hi"}]},"index":"bad"}]}`,
+		`{"id":[],"choices":[{"delta":{"content":[{"type":"text","text":"hi"}]}}]}`,
+		`{"choices":[{"index":[0],"delta":{"content":[{"type":"text","text":"hi"}]}}]}`,
+		`{"choices":[{"delta":{"content":[{"type":"text","text":"hi"}]}},{"delta":{"content":{"a":1}}}]}`,
+	} {
+		if err := json.Unmarshal([]byte(bad), &chunk); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	good := `{"id":"e","model":"m","choices":[{"index":1,"delta":{"content":[{"type":"thinking","thinking":[]},{"type":"text","text":"hi"}],` +
+		`"tool_calls":[{"index":2,"id":"c","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"stop"},{"delta":{"content":null}}],"usage":{"prompt_tokens":3}}`
+	if err := json.Unmarshal([]byte(good), &chunk); err != nil {
+		t.Fatal(err)
+	}
+	first := chunk.Choices[0]
+	if chunk.ID != "e" || chunk.Model != "m" || len(chunk.Choices) != 2 || first.Index != 1 || first.Delta.Content != "hi" ||
+		first.FinishReason != "stop" || len(first.Delta.ToolCalls) != 1 || first.Delta.ToolCalls[0].Function.Name != "f" ||
+		chunk.Usage == nil || chunk.Usage.PromptTokens != 3 {
+		t.Fatalf("chunk = %+v", chunk)
+	}
 }
 
 // A request that fails validation says what was wrong and where.

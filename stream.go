@@ -45,35 +45,68 @@ func (c *ChatStreamChunk) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	// The decoder skipped the value that did not fit and filled in the rest.
-	// Read the contents again in their general form; when none of them turns
-	// out to be a list, the mismatch was elsewhere and is reported as it was.
-	var general struct {
+	// Read the event again with every content left as it came and every
+	// other field typed as before, so a mismatch anywhere else is still
+	// reported: a list in a content must not excuse it.
+	var wire struct {
+		ID      string `json:"id"`
+		Model   string `json:"model"`
 		Choices []struct {
+			Index int `json:"index"`
 			Delta struct {
-				Content json.RawMessage `json:"content"`
+				Content   json.RawMessage `json:"content"`
+				ToolCalls []struct {
+					Index    int    `json:"index"`
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
 			} `json:"delta"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
+		Usage *ChatUsage `json:"usage"`
 	}
-	if err := json.Unmarshal(data, &general); err != nil {
+	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	lists := 0
-	for i := range general.Choices {
-		raw := general.Choices[i].Delta.Content
-		if i >= len(c.Choices) || len(raw) == 0 || raw[0] != '[' {
+	var out plain
+	out.ID, out.Model, out.Usage = wire.ID, wire.Model, wire.Usage
+	out.Choices = make([]struct {
+		Index int `json:"index"`
+		Delta struct {
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				Index    int    `json:"index"`
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	}, len(wire.Choices))
+	for i := range wire.Choices {
+		from, to := &wire.Choices[i], &out.Choices[i]
+		to.Index, to.FinishReason = from.Index, from.FinishReason
+		to.Delta.ToolCalls = from.Delta.ToolCalls
+		if len(from.Delta.Content) == 0 {
 			continue
 		}
-		var parts any
-		if err := json.Unmarshal(raw, &parts); err != nil {
+		var content any
+		if err := json.Unmarshal(from.Delta.Content, &content); err != nil {
 			return err
 		}
-		c.Choices[i].Delta.Content = contentText(parts)
-		lists++
+		switch content.(type) {
+		case nil, string, []any:
+			to.Delta.Content = contentText(content)
+		default:
+			return err
+		}
 	}
-	if lists == 0 {
-		return err
-	}
+	*c = ChatStreamChunk(out)
 	return nil
 }
 

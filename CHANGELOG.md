@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.8] - 2026-12-29
+
+Report a value of the wrong type in a stream event that also carries a list as its content. The list used to make the event pass with the wrong field left empty.
+
 ## [1.1.7] - 2026-12-29
 
 Send the seed as `random_seed` and stop sending `stream_options` and `user`, which this API does not have.
