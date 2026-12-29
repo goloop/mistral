@@ -3,6 +3,7 @@ package mistral
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -33,15 +34,55 @@ type ChatStreamChunk struct {
 	Usage *ChatUsage `json:"usage"`
 }
 
+// UnmarshalJSON reads one event. The content of a delta is a string, except
+// while a reasoning model is thinking: then it is a list of chunks, of which
+// only the text ones belong to the answer.
+func (c *ChatStreamChunk) UnmarshalJSON(data []byte) error {
+	type plain ChatStreamChunk
+	err := json.Unmarshal(data, (*plain)(c))
+	var mismatch *json.UnmarshalTypeError
+	if err == nil || !errors.As(err, &mismatch) || mismatch.Value != "array" {
+		return err
+	}
+
+	// The decoder skipped the value that did not fit and filled in the rest.
+	// Read the contents again in their general form; when none of them turns
+	// out to be a list, the mismatch was elsewhere and is reported as it was.
+	var general struct {
+		Choices []struct {
+			Delta struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(data, &general); err != nil {
+		return err
+	}
+	lists := 0
+	for i := range general.Choices {
+		raw := general.Choices[i].Delta.Content
+		if i >= len(c.Choices) || len(raw) == 0 || raw[0] != '[' {
+			continue
+		}
+		var parts any
+		if err := json.Unmarshal(raw, &parts); err != nil {
+			return err
+		}
+		c.Choices[i].Delta.Content = contentText(parts)
+		lists++
+	}
+	if lists == 0 {
+		return err
+	}
+	return nil
+}
+
 func (c *Client) openStream(ctx context.Context, req *ChatRequest) (*http.Response, error) {
 	if req == nil {
 		return nil, ai.ErrNoRequest
 	}
 	r := *req // do not mutate the caller's request
 	r.Stream = true
-	if r.StreamOptions == nil {
-		r.StreamOptions = &streamOptions{IncludeUsage: true}
-	}
 	body, err := json.Marshal(&r)
 	if err != nil {
 		return nil, err

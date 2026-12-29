@@ -14,6 +14,8 @@ import (
 // ChatRequest is the native chat completions request, exposing the full option
 // set (response_format, seed, n and so on). Build one directly for features the
 // shared ai.Request does not model, or let Generate build it.
+//
+// Seed is sent under the name this API gives it, random_seed.
 type ChatRequest struct {
 	Model          string          `json:"model"`
 	Messages       []ChatMessage   `json:"messages"`
@@ -24,11 +26,16 @@ type ChatRequest struct {
 	MaxTokens      int             `json:"max_tokens,omitempty"`
 	Stop           []string        `json:"stop,omitempty"`
 	N              int             `json:"n,omitempty"`
-	Seed           *int            `json:"seed,omitempty"`
+	Seed           *int            `json:"random_seed,omitempty"`
 	ResponseFormat json.RawMessage `json:"response_format,omitempty"`
-	User           string          `json:"user,omitempty"`
 	Stream         bool            `json:"stream,omitempty"`
-	StreamOptions  *streamOptions  `json:"stream_options,omitempty"`
+
+	// Deprecated: this API has no such parameter, and the field is not sent.
+	User string `json:"-"`
+
+	// Deprecated: this API has no such parameter, and the field is not sent.
+	// A stream reports its usage in the last chunk without being asked.
+	StreamOptions *streamOptions `json:"-"`
 }
 
 type streamOptions struct {
@@ -195,9 +202,6 @@ func (c *Client) chatRequest(req *ai.Request, stream bool) (*ChatRequest, error)
 		return nil, err
 	}
 	cr.ResponseFormat = format
-	if stream {
-		cr.StreamOptions = &streamOptions{IncludeUsage: true}
-	}
 	return cr, nil
 }
 

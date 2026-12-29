@@ -111,6 +111,15 @@ resp, err := c.ChatCompletion(ctx, &mistral.ChatRequest{
 })
 ```
 
+The request carries only parameters this API has. `Seed` is sent as
+`random_seed`. The API has no `user` and no `stream_options`, so the `User` and
+`StreamOptions` fields are deprecated and never sent; a stream reports its
+usage in its last chunk without being asked. While a reasoning model thinks,
+the content of a streamed delta arrives as a list of chunks: the text chunks
+are joined into `Delta.Content` and `ai.Chunk.Text`, and the thinking is left
+out of the answer. A request that fails validation (422) yields an
+`ai.APIError` whose message lists each problem with its location.
+
 ## Tools, images and system prompts
 
 Tool use, images and system prompts use the shared `ai` types: `ai.Tool`,

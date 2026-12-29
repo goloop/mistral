@@ -2,6 +2,7 @@ package mistral
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/goloop/ai"
@@ -30,13 +31,15 @@ func parseError(status int, body []byte) error {
 		return e
 	}
 
+	// A request that fails validation carries an object in place of the
+	// message: {"message":{"detail":[{"loc":[...],"msg":"..."}]}}.
 	var flat struct {
-		Message string          `json:"message"`
+		Message json.RawMessage `json:"message"`
 		Type    string          `json:"type"`
 		Code    json.RawMessage `json:"code"`
 	}
 	if json.Unmarshal(body, &flat) == nil {
-		e.Message = flat.Message
+		e.Message = messageText(flat.Message)
 		e.Type = flat.Type
 		e.Code = rawToString(flat.Code)
 	}
@@ -57,4 +60,39 @@ func rawToString(r json.RawMessage) string {
 		}
 	}
 	return s
+}
+
+// messageText renders the message of an error, which is a string or, for a
+// request that failed validation, an object listing what was wrong and where.
+func messageText(raw json.RawMessage) string {
+	text := rawToString(raw)
+	if text == "" || raw[0] == '"' {
+		return text
+	}
+	var validation struct {
+		Detail []struct {
+			Loc []any  `json:"loc"`
+			Msg string `json:"msg"`
+		} `json:"detail"`
+	}
+	if json.Unmarshal(raw, &validation) != nil || len(validation.Detail) == 0 {
+		return text
+	}
+	var b strings.Builder
+	for i, d := range validation.Detail {
+		if i > 0 {
+			b.WriteString("; ")
+		}
+		for j, step := range d.Loc {
+			if j > 0 {
+				b.WriteByte('.')
+			}
+			fmt.Fprint(&b, step)
+		}
+		if len(d.Loc) > 0 {
+			b.WriteString(": ")
+		}
+		b.WriteString(d.Msg)
+	}
+	return b.String()
 }
