@@ -100,3 +100,42 @@ func TestStreamInvalidToolArgumentsAreAnError(t *testing.T) {
 		t.Error("invalid tool arguments were not reported")
 	}
 }
+
+// A failure announced inside the stream is the provider's error, not the end
+// of an answer.
+func TestStreamErrorEvent(t *testing.T) {
+	for _, tail := range [][]string{{`data: [DONE]`, ``}, nil} {
+		_, doneSeen, err := streamOf(t, append([]string{
+			`data: {"choices":[{"delta":{"content":"half"}}]}`, ``,
+			`data: {"error":{"message":"overloaded","code":503}}`, ``,
+		}, tail...))
+		var apiErr *ai.APIError
+		if !errors.As(err, &apiErr) || apiErr.Message != "overloaded" || apiErr.Status != 503 {
+			t.Fatalf("err = %v, want the provider's error", err)
+		}
+		if doneSeen {
+			t.Error("a failed stream reported Done")
+		}
+	}
+}
+
+// A replayed call without arguments still carries a JSON document.
+func TestReplayedCallWithoutArguments(t *testing.T) {
+	if got := toolArguments(nil); got != "{}" {
+		t.Errorf("toolArguments(nil) = %q, want {}", got)
+	}
+}
+
+// This finish reason means the generation broke off, and Done has no field to
+// say so.
+func TestStreamInterrupted(t *testing.T) {
+	_, doneSeen, err := streamOf(t, []string{
+		`data: {"choices":[{"delta":{"content":"half"}}]}`, ``,
+		`data: {"choices":[{"delta":{},"finish_reason":"error"}]}`, ``,
+		`data: [DONE]`, ``,
+	})
+	var apiErr *ai.APIError
+	if !errors.As(err, &apiErr) || doneSeen {
+		t.Fatalf("err = %v, done = %v, want an API error", err, doneSeen)
+	}
+}

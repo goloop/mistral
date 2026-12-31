@@ -8,6 +8,8 @@ import (
 	"io"
 	"iter"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/goloop/ai"
 )
@@ -162,6 +164,10 @@ func (c *Client) ChatCompletionStream(ctx context.Context, req *ChatRequest) ite
 				yield(ChatStreamChunk{}, e)
 				return
 			}
+			if e := streamError(data, &chunk); e != nil {
+				yield(ChatStreamChunk{}, e)
+				return
+			}
 			for _, choice := range chunk.Choices {
 				if choice.FinishReason != "" {
 					finished = true
@@ -175,6 +181,42 @@ func (c *Client) ChatCompletionStream(ctx context.Context, req *ChatRequest) ite
 			yield(ChatStreamChunk{}, io.ErrUnexpectedEOF)
 		}
 	}
+}
+
+// streamError reports a failure announced inside a stream. The HTTP status was
+// 200 by then, so the event is the only place the failure is written; read as
+// an ordinary chunk it is empty, and the stream would end as if it succeeded.
+// A finish reason of "error" is the other form: the generation failed
+// and what arrived is not a whole answer.
+func streamError(data string, chunk *ChatStreamChunk) error {
+	for _, choice := range chunk.Choices {
+		if choice.FinishReason == "error" {
+			return &ai.APIError{
+				Status:  http.StatusInternalServerError,
+				Type:    choice.FinishReason,
+				Message: "the generation failed",
+				Raw:     json.RawMessage(data),
+			}
+		}
+	}
+	if !strings.Contains(data, `"error"`) {
+		return nil
+	}
+	var w struct {
+		Error  json.RawMessage `json:"error"`
+		Object string          `json:"object"`
+	}
+	if json.Unmarshal([]byte(data), &w) != nil || (w.Error == nil || string(w.Error) == "null") && w.Object != "error" {
+		return nil
+	}
+	err := parseError(0, []byte(data))
+	var apiErr *ai.APIError
+	if errors.As(err, &apiErr) {
+		if code, e := strconv.Atoi(apiErr.Code); e == nil && code >= 400 && code < 600 {
+			apiErr.Status = code
+		}
+	}
+	return err
 }
 
 type toolAcc struct {
@@ -240,6 +282,10 @@ func (c *Client) Stream(ctx context.Context, req *ai.Request) iter.Seq2[ai.Chunk
 
 			var chunk ChatStreamChunk
 			if e := json.Unmarshal([]byte(data), &chunk); e != nil {
+				yield(ai.Chunk{}, e)
+				return
+			}
+			if e := streamError(data, &chunk); e != nil {
 				yield(ai.Chunk{}, e)
 				return
 			}
